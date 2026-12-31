@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script src="farbschema.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<link rel="stylesheet" href="style.css?v=97">
+<link rel="stylesheet" href="style.css?v=98">
 <link rel="stylesheet" href="lernhilfe.css?v=84">
 </head>
 <body>
@@ -88,6 +88,8 @@
     <symbol id="ic-tasse" viewBox="0 0 24 24"><path d="M4 9h12v6a5 5 0 01-5 5H9a5 5 0 01-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 010 5H16"/><path d="M8 3.5c0 1-1 1.2-1 2.5M12 3.5c0 1-1 1.2-1 2.5"/></symbol>
     <symbol id="ic-verschieben" viewBox="0 0 24 24"><path d="M4 18v-3a6 6 0 016-6h10"/><path d="M16 5l4 4-4 4"/></symbol>
     <symbol id="ic-nfc" viewBox="0 0 24 24"><rect x="12" y="3" width="9" height="18" rx="2"/><path d="M4 9a5 5 0 010 6M7.5 6.5a9 9 0 010 11"/></symbol>
+    <symbol id="ic-auto" viewBox="0 0 24 24"><path d="M5 16H3.5A1.5 1.5 0 012 14.5V12l2.2-5.1A2 2 0 016 5.7h8.6a2 2 0 011.6.8L19.5 11H21a1 1 0 011 1v2.5a1.5 1.5 0 01-1.5 1.5H19M9 16h6M2.5 11h17"/><circle cx="7" cy="16" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+    <symbol id="ic-zapfsaeule" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 012-2h6a2 2 0 012 2v16M3 21h12M4 10h10M14 8h2a2 2 0 012 2v6.5a1.5 1.5 0 003 0V8l-3-3"/></symbol>
     <symbol id="ic-kopieren" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
   </svg>
 
@@ -1109,6 +1111,25 @@ Supabase-Datenbank (deine eigentlichen Daten)</pre>
           </details>
 
           <details class="anleitung-abschnitt">
+            <summary>Auto <span class="anleitung-nur">(seit Session 104; nur Privat, unter „Planen“)</span></summary>
+            <div class="anleitung-text">
+              <p>Alles rund ums Auto, je Fahrzeug getrennt: km-Stände, Tankfüllungen mit Preis, Wartung mit Rechnung und daraus Verbrauch und Kosten. Vorher einmal <code>auto_setup.sql</code> ausführen.</p>
+              <ul>
+                <li><strong>Auto anlegen:</strong> Name, Kennzeichen, Kraftstoff, Tankgröße und der <strong>km-Stand von heute</strong> mit Datum – davor kann nichts eingetragen werden (für alte Rechnungen das Datum früher setzen). Dazu optional HU- und Inspektionstermin, Inspektion auch nach km, Versicherung und Kfz-Steuer je Jahr, Kaufdatum und -preis. Mehrere Autos: oben umschalten. Ein Auto mit Einträgen lässt sich nur archivieren (z. B. nach dem Verkauf), dann enden auch die Erinnerungen</li>
+                <li><strong>Tanken:</strong> Datum, km-Stand, Liter, Gesamtpreis, „vollgetankt?“ und optional die Tankstelle. Den Literpreis rechnet die App. Bei Elektro steht kWh statt Liter</li>
+                <li><strong>Verbrauch:</strong> von Volltankung zu Volltankung – alle Mengen dazwischen (auch Teilbetankungen) geteilt durch die km. Darum möglichst immer voll tanken und keine Tankung auslassen. Werte unter 1,5 oder über 30 l/100 km gelten als Tippfehler oder vergessene Tankung und fließen nicht in den Schnitt</li>
+                <li><strong>Wartung:</strong> Art (Inspektion, Ölwechsel, Reifen, Bremsen, HU/TÜV, Reparatur, Pflege, Sonstiges), Kosten, Werkstatt, km-Stand optional. Rechnung als Foto oder PDF anhängen (max. 5 MB, Fotos werden verkleinert, bis zu 10 je Eintrag). Bei HU bzw. Inspektion gleich den <strong>nächsten Termin</strong> eintragen – er wird am Auto gespeichert</li>
+                <li><strong>Erinnerung:</strong> HU und Inspektion (Datum) legt die App als Frist im Reiter <em>Fristen</em> an (Art Prüfung, Erinnerung 30 und 7 Tage vorher und am Tag). Ändern bitte im Reiter Auto, abhaken geht in Fristen. Die Push-Nachricht kommt, wenn unter ⋮ → Benachrichtigungen „Fristen“ an ist. Die km-Grenze der Inspektion zeigt nur der Reiter Auto – mit Schätzung, wann du sie bei deinem km-Schnitt erreichst</li>
+                <li><strong>km-Stand:</strong> einfach zwischendurch den Tacho eintragen, z. B. am Monatsende. Kein Stand darf kleiner sein als ein früherer; bei mehr als 5.000 km Sprung fragt die App nach</li>
+                <li><strong>Kennzahlen oben:</strong> Ø Verbrauch, letzter Verbrauch, Kosten je km der letzten 12 Monate und km im Monat. Antippen springt zur Statistik</li>
+                <li><strong>Statistik:</strong> Zeitraum 12 Monate, einzelne Jahre oder gesamt. Gefahrene km (zwischen zwei Einträgen geschätzt), Verbrauch, Sprit mit Menge und Ø-Preis, Wartung, Versicherung und Steuer anteilig je Tag, Summe und Kosten je km – einmal gesamt und einmal nur Sprit. Darunter letzter Literpreis gegen den Schnitt, der Verbrauchsverlauf und „Jahre im Vergleich“. Kaufpreis und Wertverlust rechnet die App nicht ein</li>
+                <li><strong>Finanzen:</strong> Tankkosten kommen über den Bankimport weiter in die Finanzen (Kategorie „Tanken“). Das Auto-Modul bucht nichts dorthin – zwei Sichten, nichts doppelt</li>
+                <li>Gesichert über Export → Backup (Gruppe „Auto“). Die Rechnungsdateien selbst sind nicht im Backup, nur die Verweise</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="anleitung-abschnitt">
             <summary>Zähler <span class="anleitung-nur">(seit Session 66–69; nur Privat, unter „Planen“)</span></summary>
             <div class="anleitung-text">
               <p>Zählerstände für Strom-Bezug, Strom-Einspeisung, PV-Erzeugung und Wasser erfassen. Die App rechnet daraus den Verbrauch zwischen zwei Ablesungen – die Abstände dürfen unregelmäßig sein.</p>
@@ -1953,6 +1974,12 @@ Supabase-Datenbank (deine eigentlichen Daten)</pre>
         <div id="zaehler-inhalt"></div>
       </div>
 
+      <div id="view-auto" class="hidden">
+        <h1>Auto <button class="hilfe-icon" data-hilfe="Je Auto km-Stände, Tankfüllungen, Wartung und Statistik – nur in Privat. Oben die drei Knöpfe Tanken, Wartung, km-Stand. Beim Tanken: km-Stand, Liter, Gesamtpreis und ob voll getankt; der Literpreis wird gerechnet. Der Verbrauch kommt von Volltankung zu Volltankung. Bei Wartung: Art, Kosten, Werkstatt und ein Foto oder PDF der Rechnung; nach HU bzw. Inspektion den nächsten Termin eintragen. HU und Inspektion (Datum) landen als Frist im Reiter Fristen und erinnern dich. Statistik: Zeitraum wählen; Verbrauch, Kosten je km (mit Versicherung und Steuer anteilig), Literpreis gegen den Schnitt, Jahre im Vergleich. Ein Eintrag antippen = ändern oder löschen. Tankkosten stehen außerdem über den Bankimport in den Finanzen – die beiden Sichten werden nicht verrechnet.">?</button></h1>
+        <p class="hero-text">km-Stände, Tanken, Wartung und Kosten – je Auto.</p>
+        <div id="auto-inhalt"></div>
+      </div>
+
       <div id="view-fristen" class="hidden">
         <h1>Fristen <button class="hilfe-icon" data-hilfe="Fristen jeglicher Art für diesen Bereich: Verträge kündigen, Anträge und Nachweise abgeben, Versicherungen, Steuer, Zahlungen, Prüfungen. Mit „Neue Frist“ legst du eine an (Titel, Datum, Art). Wiederholung: bei einmalig bleibt sie nach dem Abhaken unter „Erledigt“; bei monatlich, alle 3 oder 6 Monate und jährlich springt sie beim Abhaken auf den nächsten Termin. Erinnern: mehrere Stufen möglich (2 Monate bis am Tag selbst); die Nachricht kommt als Benachrichtigung zur Uhrzeit der Morgen-Übersicht, bei überfälligen Fristen am Tag danach und dann wöchentlich. Den Schalter findest du unter ⋮ → Benachrichtigungen &amp; Vorlesen → „Fristen“; dort wählst du auch, aus welchen Bereichen Erinnerungen kommen. Den Kreis links antippen = erledigt, die Frist selbst antippen = bearbeiten (auch Bereich wechseln oder löschen).">?</button></h1>
         <p class="hero-text">Fristen jeglicher Art – mit Erinnerung per Benachrichtigung.</p>
@@ -2349,6 +2376,6 @@ Supabase-Datenbank (deine eigentlichen Daten)</pre>
   </div>
 
 <script src="qrcode.js?v=1"></script>
-<script src="app.js?v=108"></script>
+<script src="app.js?v=109"></script>
 </body>
 </html>

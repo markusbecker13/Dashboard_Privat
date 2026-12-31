@@ -121,7 +121,7 @@
     ogsinventar: "view-ogs-inventar", ogsprojekte: "view-ogs-projekte", verleih: "view-verleih",
     alleaufgaben: "view-alleaufgaben", reiterverwaltung: "view-reiter-verwaltung", training: "view-training", raumplanung: "view-raumplanung",
     rezepte: "view-rezepte", ernaehrung: "view-ernaehrung", schluessel: "view-schluessel",
-    bibliothek: "view-bibliothek", lernen: "view-lernen", stunden: "view-stunden", zaehler: "view-zaehler",
+    bibliothek: "view-bibliothek", lernen: "view-lernen", stunden: "view-stunden", zaehler: "view-zaehler", auto: "view-auto",
     kommando: "view-kommando", lernhilfe: "view-lernhilfe", notfallordner: "view-notfallordner", fristen: "view-fristen",
   };
 
@@ -136,12 +136,12 @@
     ["ogsinventar", "Inventar"], ["ogsprojekte", "Projekte"], ["verleih", "Verleih"],
     ["training", "Training"], ["rezepte", "Rezepte"], ["ernaehrung", "Ernährung"],
     ["raumplanung", "Raumplanung"], ["schluessel", "Schlüssel"], ["bibliothek", "Bibliothek"], ["lernen", "Lernen"],
-    ["stunden", "Stunden"], ["zaehler", "Zähler"], ["kommando", "Kommandozentrale"],
+    ["stunden", "Stunden"], ["zaehler", "Zähler"], ["auto", "Auto"], ["kommando", "Kommandozentrale"],
     ["lernhilfe", "Lernhilfe"], ["notfallordner", "Notfallordner"], ["fristen", "Fristen"],
   ];
   // Reiter mit persönlichen Gesundheitsdaten gibt es nur in Privat – sie
   // tauchen in der Reiter-Verwaltung der anderen Bereiche gar nicht auf.
-  const NUR_PRIVAT_REITER = ["ernaehrung", "zaehler", "lernhilfe", "notfallordner"]; // Zähler seit Session 66 (Haushaltsdaten), Lernhilfe seit Session 81 (privat, Kinddaten)
+  const NUR_PRIVAT_REITER = ["ernaehrung", "zaehler", "lernhilfe", "notfallordner", "auto"]; // Auto seit Session 104 // Zähler seit Session 66 (Haushaltsdaten), Lernhilfe seit Session 81 (privat, Kinddaten)
   // Reiter nur für EP (seit Session 50): Bibliothek der Ausbildungsunterlagen,
   // seit Session 52 dazu Lernen (Fragenkatalog)
   const NUR_EP_REITER = ["bibliothek", "lernen"];
@@ -159,7 +159,7 @@
   // ohne aktives Umschalten nichts an der gewohnten Ansicht ändert.
   const STANDARD_SICHTBAR = {
     privat: ["heute", "frei", "aufgaben", "kalender", "planung", "finanzen", "notizen", "links",
-      "reflexion", "spiele", "einheiten", "einkauf", "export", "verlauf", "anleitung", "training", "rezepte", "ernaehrung", "stunden", "zaehler", "kommando", "lernhilfe", "notfallordner", "fristen"],
+      "reflexion", "spiele", "einheiten", "einkauf", "export", "verlauf", "anleitung", "training", "rezepte", "ernaehrung", "stunden", "zaehler", "auto", "kommando", "lernhilfe", "notfallordner", "fristen"],
     ogs: ["heute", "aufgaben", "kalender", "notizen", "verlauf", "anleitung",
       "ogsideen", "ogsinventar", "ogsprojekte", "verleih", "einheiten", "stunden", "kommando", "fristen"],
     awo: ["heute", "aufgaben", "kalender", "notizen", "verlauf", "anleitung", "ogsideen", "raumplanung", "schluessel", "stunden", "kommando", "fristen"],
@@ -197,7 +197,7 @@
       { schluessel: "heute", label: "Heute", tabs: ["heute"] },
       // Seit Session 73: eigener Punkt in der Leiste unten
       { schluessel: "kommando", label: "Zentrale", tabs: ["kommando"] },
-      { schluessel: "planen", label: "Planen", tabs: ["aufgaben", "kalender", "fristen", "frei", "planung", "finanzen", "stunden", "zaehler"] },
+      { schluessel: "planen", label: "Planen", tabs: ["aufgaben", "kalender", "fristen", "frei", "planung", "finanzen", "stunden", "zaehler", "auto"] },
       { schluessel: "sammeln", label: "Sammeln", tabs: sammeln },
       { schluessel: "arbeit", label: BEREICH_NAME[aktiverBereich] || "Weitere", tabs: [...new Set([...epTabs, "bibliothek", "lernen"]), "ogsideen", "ogsinventar", "ogsprojekte", "verleih", "raumplanung", "schluessel"] },
       { schluessel: "verwalten", label: "Verwalten", tabs: ["export", "verlauf", "anleitung"] },
@@ -7915,6 +7915,601 @@
   };
 
   // ==========================================================
+  // Auto (seit Session 104): je Auto km-Stände, Tankfüllungen, Wartung
+  // (mit Rechnung) und Statistik. Nur Privat, unter „Planen“.
+  // Tabellen: autos, auto_eintraege, auto_dateien – geladen beim Öffnen.
+  // Tankkosten bleiben bewusst getrennt von den Finanzen (dort kommen
+  // sie über den Bankimport unter „Tanken“), damit nichts doppelt zählt.
+  // ==========================================================
+  const au = {
+    geladen: false, laedt: false, fehlt: false, fehler: "",
+    autos: [], eintraege: [], dateien: [],
+    autoId: null, filter: "alle", zeitraum: "12m", mehr: false,
+  };
+  try {
+    const a = localStorage.getItem("auto-gewaehlt"); if (a) au.autoId = a;
+    const z = localStorage.getItem("auto-zeitraum"); if (z) au.zeitraum = z;
+  } catch (_e) { /* egal */ }
+  const AU_KRAFTSTOFF = { benzin: "Benzin", diesel: "Diesel", hybrid: "Hybrid", lpg: "Autogas (LPG)", elektro: "Elektro" };
+  const AU_WARTUNG = {
+    inspektion: "Inspektion", oel: "Ölwechsel", reifen: "Reifen", bremsen: "Bremsen", hu: "HU/TÜV",
+    reparatur: "Reparatur", pflege: "Pflege", sonstiges: "Sonstiges",
+  };
+  const AU_TYP = { tanken: "Tanken", wartung: "Wartung", km: "km-Stand" };
+  const AU_DATEI_TYPEN = ["application/pdf", "image/jpeg", "image/png"];
+
+  async function auLaden() {
+    if (au.laedt) return;
+    au.laedt = true; au.fehler = "";
+    if (aktiverTab === "auto") renderAuto();
+    try {
+      const r = await api("auto_laden");
+      au.fehlt = !!r.fehlt;
+      au.autos = (r.autos || []).map((a) => ({ ...a,
+        start_km: Number(a.start_km) || 0,
+        tank_liter: a.tank_liter === null ? null : Number(a.tank_liter),
+        kaufpreis: a.kaufpreis === null ? null : Number(a.kaufpreis),
+        versicherung_jahr: Number(a.versicherung_jahr) || 0, steuer_jahr: Number(a.steuer_jahr) || 0,
+        insp_faellig_km: a.insp_faellig_km === null ? null : Number(a.insp_faellig_km) }));
+      au.eintraege = (r.eintraege || []).map((e) => ({ ...e,
+        km: e.km === null ? null : Number(e.km), liter: e.liter === null ? null : Number(e.liter),
+        betrag: e.betrag === null ? null : Number(e.betrag) }));
+      au.dateien = r.dateien || [];
+      au.geladen = true;
+    } catch (e) {
+      if (e.message !== "unauthorized") au.fehler = e.message || "Fehler";
+    } finally {
+      au.laedt = false;
+    }
+    if (aktiverTab === "auto") renderAuto();
+  }
+  window.auNeuLaden = function() { au.geladen = false; au.fehler = ""; auLaden(); };
+
+  // ---- Rechnen (ohne DOM) ----
+  function auAuto(id) { return au.autos.find((a) => String(a.id) === String(id)); }
+  function auAktiv() { return au.autos.filter((a) => !a.archiviert); }
+  function auGewaehlt() {
+    return auAuto(au.autoId) || auAktiv()[0] || au.autos[0] || null;
+  }
+  function auEintraegeVon(a) {
+    return au.eintraege.filter((e) => String(e.auto_id) === String(a.id))
+      .sort((x, y) => String(x.datum).localeCompare(String(y.datum)) || (Number(x.km) || 0) - (Number(y.km) || 0));
+  }
+  function auEinheit(a) { return a && a.kraftstoff === "elektro" ? "kWh" : "l"; }
+  function auZahl(t) {
+    const s = String(t ?? "").trim().replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+    return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+  }
+  function auFmt(n, stellen = 1) { return Number(n).toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen }); }
+  function auEuro(n, stellen = 2) { return Number(n).toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: stellen, maximumFractionDigits: stellen }); }
+  function auKm(n) { return Number(Math.round(n)).toLocaleString("de-DE") + " km"; }
+  function auTage(von, bis) { return Math.round((Date.parse(bis + "T12:00:00Z") - Date.parse(von + "T12:00:00Z")) / 86400000); }
+
+  // km-Punkte (Startstand + alle Einträge mit km), nach Datum
+  function auKmPunkte(a, liste) {
+    const p = [{ datum: a.start_datum, km: a.start_km }];
+    (liste || auEintraegeVon(a)).forEach((e) => { if (e.km !== null && e.km !== undefined) p.push({ datum: e.datum, km: e.km }); });
+    return p.sort((x, y) => String(x.datum).localeCompare(String(y.datum)) || x.km - y.km);
+  }
+  function auKmAktuell(a) { return auKmPunkte(a).reduce((m, p) => Math.max(m, p.km), a.start_km); }
+  // km-Stand an einem Tag: zwischen zwei Punkten linear, außerhalb der erste/letzte
+  function auKmAm(punkte, iso) {
+    if (!punkte.length) return 0;
+    if (iso <= punkte[0].datum) return punkte[0].km;
+    const l = punkte[punkte.length - 1];
+    if (iso >= l.datum) return punkte.filter((p) => p.datum === l.datum).reduce((m, p) => Math.max(m, p.km), 0);
+    for (let i = 1; i < punkte.length; i++) {
+      if (punkte[i].datum >= iso) {
+        const v = punkte[i - 1], n = punkte[i];
+        const t = auTage(v.datum, n.datum);
+        return t <= 0 ? n.km : v.km + (n.km - v.km) * auTage(v.datum, iso) / t;
+      }
+    }
+    return l.km;
+  }
+  // Ø km pro Tag über alles (ab 30 Tagen Daten), sonst null
+  function auKmProTag(a) {
+    const p = auKmPunkte(a);
+    if (p.length < 2) return null;
+    const t = auTage(p[0].datum, p[p.length - 1].datum);
+    if (t < 30) return null;
+    return (auKmAktuell(a) - p[0].km) / t;
+  }
+
+  // Verbrauch nach der Volltank-Methode: von voll bis voll alle Mengen
+  // dazwischen addieren, durch die gefahrenen km teilen. Teilbetankungen
+  // vor der ersten Volltankung zählen nicht. Ergebnis je Abschnitt.
+  function auVerbrauch(a) {
+    const tank = auEintraegeVon(a).filter((e) => e.typ === "tanken" && e.km !== null)
+      .sort((x, y) => x.km - y.km || String(x.datum).localeCompare(String(y.datum)));
+    const out = [];
+    let vollKm = null, menge = 0;
+    for (const t of tank) {
+      if (vollKm === null) { if (t.voll) vollKm = t.km; continue; }
+      menge += t.liter;
+      if (t.voll) {
+        const km = t.km - vollKm;
+        if (km > 0) {
+          const wert = menge / km * 100;
+          out.push({ datum: t.datum, km, menge, wert, auffaellig: wert < 1.5 || wert > (a.kraftstoff === "elektro" ? 45 : 30) });
+        }
+        vollKm = t.km; menge = 0;
+      }
+    }
+    return out;
+  }
+  function auVerbrauchSchnitt(abschnitte) {
+    const ok = abschnitte.filter((x) => !x.auffaellig);
+    const km = ok.reduce((s, x) => s + x.km, 0);
+    return km ? ok.reduce((s, x) => s + x.menge, 0) / km * 100 : null;
+  }
+
+  // Zeitraum → { von, bis, name }
+  function auZeitraum(a) {
+    const heute = heuteISO();
+    if (au.zeitraum === "12m") return { von: addTage(heute, -365), bis: heute, name: "letzte 12 Monate" };
+    if (/^\d{4}$/.test(au.zeitraum)) {
+      const j = au.zeitraum;
+      return { von: `${j}-01-01`, bis: j === heute.slice(0, 4) ? heute : `${j}-12-31`, name: j };
+    }
+    return { von: a.start_datum, bis: heute, name: "gesamt" };
+  }
+  // Zahlen eines Zeitraums. Fixkosten (Versicherung + Steuer) anteilig je Tag,
+  // erst ab dem Startdatum des Autos.
+  function auStatistik(a, von, bis) {
+    const v = von < a.start_datum ? a.start_datum : von; // vor dem Startdatum kennt die App nichts
+    const liste = auEintraegeVon(a).filter((e) => e.datum >= v && e.datum <= bis);
+    const tank = liste.filter((e) => e.typ === "tanken");
+    const sprit = tank.reduce((s, e) => s + (e.betrag || 0), 0);
+    const menge = tank.reduce((s, e) => s + (e.liter || 0), 0);
+    const wartung = liste.filter((e) => e.typ === "wartung").reduce((s, e) => s + (e.betrag || 0), 0);
+    const tage = bis >= v ? auTage(v, bis) + 1 : 0;
+    const fix = (a.versicherung_jahr + a.steuer_jahr) / 365 * tage;
+    const punkte = auKmPunkte(a);
+    const km = bis >= v ? Math.max(0, auKmAm(punkte, bis) - auKmAm(punkte, v)) : 0;
+    const verbrauch = auVerbrauchSchnitt(auVerbrauch(a).filter((x) => x.datum >= v && x.datum <= bis));
+    const gesamt = sprit + wartung + fix;
+    return {
+      von: v, bis, tage, km, sprit, menge, wartung, fix, gesamt, verbrauch, tankungen: tank.length,
+      literpreis: menge ? sprit / menge : null,
+      proKm: km >= 100 ? gesamt / km : null, spritProKm: km >= 100 ? sprit / km : null,
+    };
+  }
+  // Fälligkeiten: HU/Inspektion nach Datum, Inspektion auch nach km
+  function auFaelligkeiten(a) {
+    const heute = heuteISO();
+    const out = [];
+    const nachDatum = (iso, was) => {
+      if (!iso) return;
+      const t = auTage(heute, iso);
+      out.push({ was, text: t < 0 ? `${was} überfällig seit ${datumDe(iso)}` : t === 0 ? `${was} heute fällig` : `${was} fällig ${datumDe(iso)}${t <= 60 ? ` (in ${t} Tagen)` : ""}`,
+        stufe: t < 0 ? "rot" : t <= 30 ? "gelb" : "ok" });
+    };
+    nachDatum(a.hu_faellig, "HU/TÜV");
+    nachDatum(a.insp_faellig, "Inspektion");
+    if (a.insp_faellig_km !== null) {
+      const rest = a.insp_faellig_km - auKmAktuell(a);
+      const proTag = auKmProTag(a);
+      const wann = rest > 0 && proTag && proTag > 0 ? ` – bei deinem Schnitt etwa ${datumDe(addTage(heute, Math.round(rest / proTag))).slice(3)}` : "";
+      out.push({ was: "Inspektion km", text: rest <= 0 ? `Inspektion fällig seit ${auKm(-rest)} (bei ${auKm(a.insp_faellig_km)})`
+        : `Inspektion bei ${auKm(a.insp_faellig_km)}, noch ${auKm(rest)}${wann}`,
+        stufe: rest <= 0 ? "rot" : rest <= 1500 ? "gelb" : "ok" });
+    }
+    return out;
+  }
+
+  // ---- Anzeige ----
+  function renderAuto() {
+    const el = document.getElementById("auto-inhalt");
+    if (!el) return;
+    if (!au.geladen && !au.laedt && !au.fehler && !au.fehlt) auLaden();
+    if (au.fehlt) { el.innerHTML = `<p class="empty-text">Für das Auto-Modul bitte zuerst <code>auto_setup.sql</code> in Supabase ausführen und die neue <code>index.ts</code> einspielen.</p>`; return; }
+    if (au.fehler) { el.innerHTML = `<p class="empty-text">Konnte nicht geladen werden: ${escapeHtml(au.fehler)} <button class="link-btn" onclick="auNeuLaden()">Nochmal versuchen</button></p>`; return; }
+    if (!au.geladen) { el.innerHTML = `<p class="empty-text">Lädt …</p>`; return; }
+    if (!au.autos.length) {
+      el.innerHTML = `<p class="empty-text">Noch kein Auto. Lege es mit Name, km-Stand von heute und – wenn du magst – Versicherung, Steuer und HU-Termin an.</p>
+        <div class="reiter-aktionen bib-aktionen"><button type="button" class="btn-primary" onclick="blattNeu('auto', {})">${ic("plus")}Auto anlegen</button></div>`;
+      return;
+    }
+    const a = auGewaehlt();
+    const aktiv = auAktiv();
+    const archiv = au.autos.filter((x) => x.archiviert);
+    const umschalter = au.autos.length > 1 ? `<div class="schnell-chips au-autos" role="group" aria-label="Auto wählen">
+        ${[...aktiv, ...archiv].map((x) => `<button type="button" class="schnell-chip${String(x.id) === String(a.id) ? " aktiv" : ""}" aria-pressed="${String(x.id) === String(a.id)}" onclick="auWaehlen(${jsArg(String(x.id))})">${escapeHtml(x.name)}${x.archiviert ? " (archiviert)" : ""}</button>`).join("")}
+      </div>` : "";
+    el.innerHTML = `${umschalter}
+      ${auKopfHtml(a)}
+      ${auStatistikHtml(a)}
+      ${auEintraegeHtml(a)}
+      <div class="reiter-aktionen bib-aktionen">
+        <button type="button" class="btn-secondary" onclick="blattNeu('auto', {})">${ic("plus")}Weiteres Auto</button>
+      </div>`;
+  }
+
+  function auKopfHtml(a) {
+    const kmJetzt = auKmAktuell(a);
+    const faellig = auFaelligkeiten(a);
+    const abschnitte = auVerbrauch(a);
+    const schnitt = auVerbrauchSchnitt(abschnitte);
+    const plausibel = abschnitte.filter((x) => !x.auffaellig);
+    const letzter = plausibel.length ? plausibel[plausibel.length - 1] : null;
+    const proTag = auKmProTag(a);
+    const s12 = auStatistik(a, addTage(heuteISO(), -365), heuteISO());
+    const einh = auEinheit(a);
+    const k = [];
+    k.push(kennzahlHtml(schnitt !== null ? auFmt(schnitt) : "–", `Ø ${einh}/100 km`, "auZuStatistik()"));
+    k.push(kennzahlHtml(letzter ? auFmt(letzter.wert) : "–", `zuletzt ${einh}/100 km`, "auZuStatistik()"));
+    k.push(kennzahlHtml(s12.proKm !== null ? auFmt(s12.proKm * 100, 0) + " ct" : "–", "Kosten je km (12 Mon.)", "auZuStatistik()"));
+    k.push(kennzahlHtml(proTag !== null ? Math.round(proTag * 30.44).toLocaleString("de-DE") : "–", "km im Monat (Ø)", "auZuStatistik()"));
+    return `<section class="au-kopf" aria-label="${escapeAttr(a.name)}">
+        <div class="au-kopf-zeile">
+          <div class="au-kopf-name">
+            <h2>${ic("auto")} ${escapeHtml(a.name)}</h2>
+            <span class="notiz-meta">${[a.kennzeichen, AU_KRAFTSTOFF[a.kraftstoff]].filter(Boolean).map(escapeHtml).join(" · ")}</span>
+          </div>
+          <button type="button" class="icon-knopf-klein au-bearbeiten" onclick="blattOeffnen('auto', ${jsArg(String(a.id))})" aria-label="Auto bearbeiten" title="Auto bearbeiten">${ic("stift")}</button>
+        </div>
+        <p class="au-km"><span class="au-km-zahl">${auKm(kmJetzt)}</span> <span class="notiz-meta">aktueller Stand</span></p>
+        ${faellig.length ? `<ul class="au-faellig">${faellig.map((f) => `<li class="au-${f.stufe}">${ic(f.stufe === "ok" ? "kalender" : "warnung")} ${escapeHtml(f.text)}</li>`).join("")}</ul>`
+          : `<p class="notiz-meta">HU- und Inspektionstermin fehlen – über den Stift eintragen, dann erinnert dich der Reiter Fristen.</p>`}
+        ${a.archiviert ? `<p class="kz-warnung">${ic("warnung")} Archiviert – keine Erinnerungen mehr.</p>` : `<div class="au-schnell">
+          <button type="button" class="btn-primary" onclick="auNeu('tanken')">${ic("zapfsaeule")}Tanken</button>
+          <button type="button" class="btn-secondary" onclick="auNeu('wartung')">${ic("werkzeug")}Wartung</button>
+          <button type="button" class="btn-secondary" onclick="auNeu('km')">${ic("auto")}km-Stand</button>
+        </div>`}
+        <div class="heute-kennzahlen au-kennzahlen">${k.join("")}</div>
+      </section>`;
+  }
+
+  function auStatistikHtml(a) {
+    const jahre = [...new Set([heuteISO().slice(0, 4), ...auEintraegeVon(a).map((e) => String(e.datum).slice(0, 4))])].sort().reverse().slice(0, 4);
+    if (!["12m", "alle", ...jahre].includes(au.zeitraum)) au.zeitraum = "12m";
+    const z = auZeitraum(a);
+    const s = auStatistik(a, z.von, z.bis);
+    const einh = auEinheit(a);
+    const abschnitte = auVerbrauch(a);
+    // Literpreis: letzte Tankung gegen Ø der letzten 12 Monate
+    const tank = auEintraegeVon(a).filter((e) => e.typ === "tanken" && e.liter > 0);
+    const letzte = tank.length ? tank[tank.length - 1] : null;
+    const s12 = auStatistik(a, addTage(heuteISO(), -365), heuteISO());
+    let preisZeile = "";
+    if (letzte && s12.literpreis) {
+      const lp = letzte.betrag / letzte.liter;
+      const diff = (lp - s12.literpreis) * 100;
+      preisZeile = `<p class="au-preis">Letzte Tankung ${auEuro(lp, 3)}/${einh} am ${datumDe(letzte.datum)} · Ø 12 Monate ${auEuro(s12.literpreis, 3)}/${einh}
+        ${Math.abs(diff) >= 0.5 ? `<strong class="${diff > 0 ? "kz-rot" : "au-gruen"}">${diff > 0 ? "+" : "−"}${auFmt(Math.abs(diff))} ct</strong>` : "<strong>wie im Schnitt</strong>"}</p>`;
+    }
+    const zeile = (label, wert, fett) => `<tr${fett ? ' class="fin-tabelle-summe"' : ""}><td class="fin-bez">${label}</td><td>${wert}</td></tr>`;
+    // Jahre im Vergleich
+    const jahrZeilen = jahre.slice().reverse().map((j) => {
+      const x = auStatistik(a, `${j}-01-01`, j === heuteISO().slice(0, 4) ? heuteISO() : `${j}-12-31`);
+      if (x.tage <= 0) return "";
+      return `<tr><td class="fin-bez">${j}${j === heuteISO().slice(0, 4) ? " (bisher)" : ""}</td><td>${auKm(x.km)}</td><td>${auEuro(x.sprit, 0)}</td><td>${auEuro(x.wartung, 0)}</td><td>${auEuro(x.fix, 0)}</td><td><strong>${auEuro(x.gesamt, 0)}</strong></td><td>${x.proKm !== null ? auFmt(x.proKm * 100, 0) + " ct" : "–"}</td><td>${x.verbrauch !== null ? auFmt(x.verbrauch) : "–"}</td></tr>`;
+    }).join("");
+    return `<section class="fin-chart-wrap au-statistik" id="au-statistik" aria-label="Statistik">
+        <h2 class="std-zwischen">Statistik</h2>
+        <div class="schnell-chips au-zeitraum" role="group" aria-label="Zeitraum">
+          ${[["12m", "12 Monate"], ...jahre.map((j) => [j, j]), ["alle", "Gesamt"]].map(([k, t]) =>
+            `<button type="button" class="schnell-chip${au.zeitraum === k ? " aktiv" : ""}" aria-pressed="${au.zeitraum === k}" onclick="auZeitraumWaehlen('${k}')">${t}</button>`).join("")}
+        </div>
+        <p class="notiz-meta">${datumDe(s.von)} – ${datumDe(s.bis)} · ${s.tankungen} Tankung${s.tankungen === 1 ? "" : "en"}</p>
+        <div class="fin-tabelle-wrap"><table class="fin-tabelle au-tabelle"><tbody>
+          ${zeile("Gefahren", auKm(s.km))}
+          ${zeile(`Verbrauch Ø`, s.verbrauch !== null ? `${auFmt(s.verbrauch)} ${einh}/100 km` : "–")}
+          ${zeile(a.kraftstoff === "elektro" ? "Strom" : "Sprit", `${auEuro(s.sprit)} · ${auFmt(s.menge)} ${einh}${s.literpreis ? ` · Ø ${auEuro(s.literpreis, 3)}/${einh}` : ""}`)}
+          ${zeile("Wartung und Reparatur", auEuro(s.wartung))}
+          ${zeile("Versicherung und Steuer (anteilig)", a.versicherung_jahr + a.steuer_jahr ? auEuro(s.fix) : "– (beim Auto eintragen)")}
+          ${zeile("Kosten gesamt", auEuro(s.gesamt), true)}
+          ${zeile("Kosten je km", s.proKm !== null ? `${auFmt(s.proKm * 100, 1)} ct (nur ${a.kraftstoff === "elektro" ? "Strom" : "Sprit"}: ${auFmt(s.spritProKm * 100, 1)} ct)` : "– (ab 100 km)")}
+        </tbody></table></div>
+        ${preisZeile}
+        ${auVerbrauchSvg(a, abschnitte)}
+        ${jahrZeilen ? `<details class="anleitung-abschnitt std-block">
+          <summary>Jahre im Vergleich</summary>
+          <div class="anleitung-text"><div class="fin-tabelle-wrap"><table class="fin-tabelle au-tabelle">
+            <thead><tr><th class="fin-bez-th">Jahr</th><th>km</th><th>Sprit</th><th>Wartung</th><th>Fix</th><th>Summe</th><th>je km</th><th>${einh}/100</th></tr></thead>
+            <tbody>${jahrZeilen}</tbody></table></div>
+            <p class="notiz-meta">Fix = Versicherung und Steuer anteilig. Kaufpreis und Wertverlust sind nicht enthalten.</p></div>
+        </details>` : ""}
+        <p class="notiz-meta">Tankkosten zählen hier und – über den Bankimport – in den Finanzen unter „Tanken“. Getrennte Sicht, nichts wird doppelt gebucht.</p>
+      </section>`;
+  }
+
+  // Verlauf des Verbrauchs (je Volltank-Abschnitt), letzte 20
+  function auVerbrauchSvg(a, abschnitte) {
+    const p = abschnitte.filter((x) => !x.auffaellig).slice(-20);
+    const auff = abschnitte.filter((x) => x.auffaellig).length;
+    const hinweis = auff ? `<p class="notiz-meta">${auff} Abschnitt${auff === 1 ? "" : "e"} mit unplausiblem Verbrauch nicht berücksichtigt – meist eine vergessene Tankung oder ein Tippfehler beim km-Stand.</p>` : "";
+    if (p.length < 2) return `<p class="notiz-meta">Der Verbrauch erscheint ab zwei Volltankungen („vollgetankt“ angehakt).</p>${hinweis}`;
+    const werte = p.map((x) => x.wert);
+    const schnitt = auVerbrauchSchnitt(p);
+    const min = Math.min(...werte, schnitt) * 0.92, max = Math.max(...werte, schnitt) * 1.08;
+    const B = 320, H = 120, R = 8;
+    const x = (i) => R + (p.length === 1 ? 0 : i / (p.length - 1)) * (B - 2 * R);
+    const y = (v) => R + (1 - (v - min) / (max - min || 1)) * (H - 2 * R);
+    const einh = auEinheit(a);
+    return `<svg class="ern-gewicht-svg au-svg" viewBox="0 0 ${B} ${H + 22}" role="img" aria-label="Verbrauch je Volltankung, Durchschnitt ${auFmt(schnitt)} ${einh} pro 100 km">
+        <line x1="${R}" x2="${B - R}" y1="${y(schnitt).toFixed(1)}" y2="${y(schnitt).toFixed(1)}" stroke="var(--ink-dim)" stroke-dasharray="4 4" stroke-width="1"></line>
+        <polyline points="${p.map((v, i) => `${x(i).toFixed(1)},${y(v.wert).toFixed(1)}`).join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"></polyline>
+        ${p.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v.wert).toFixed(1)}" r="3" fill="var(--accent)"><title>${datumDe(v.datum)}: ${auFmt(v.wert)} ${einh}/100 km auf ${auKm(v.km)}</title></circle>`).join("")}
+        <text x="${R}" y="${H + 18}" font-size="10" fill="var(--ink-dim)">${datumDe(p[0].datum)}</text>
+        <text x="${B - R}" y="${H + 18}" font-size="10" fill="var(--ink-dim)" text-anchor="end">${datumDe(p[p.length - 1].datum)}</text>
+        <text x="${B - R}" y="${(y(schnitt) - 4).toFixed(1)}" font-size="10" fill="var(--ink-dim)" text-anchor="end">Ø ${auFmt(schnitt)}</text>
+      </svg>
+      <p class="notiz-meta">Verbrauch je Volltankung in ${einh}/100 km, gestrichelt der Durchschnitt.</p>${hinweis}`;
+  }
+
+  function auEintraegeHtml(a) {
+    const alle = auEintraegeVon(a).slice().reverse();
+    const liste = au.filter === "alle" ? alle : alle.filter((e) => e.typ === au.filter);
+    const sichtbar = au.mehr ? liste : liste.slice(0, 15);
+    const einh = auEinheit(a);
+    const zeile = (e) => {
+      const dateien = au.dateien.filter((d) => String(d.eintrag_id) === String(e.id));
+      let titel, meta = [];
+      if (e.typ === "tanken") {
+        titel = `${ic("zapfsaeule")} ${auFmt(e.liter, 2)} ${einh} · ${auEuro(e.betrag)}`;
+        meta.push(`${auEuro(e.betrag / e.liter, 3)}/${einh}`);
+        if (!e.voll) meta.push("nicht voll");
+        if (e.tankstelle) meta.push(e.tankstelle);
+      } else if (e.typ === "wartung") {
+        titel = `${ic("werkzeug")} ${escapeHtml(AU_WARTUNG[e.wartung_art] || "Wartung")}${e.betrag !== null ? ` · ${auEuro(e.betrag)}` : ""}`;
+        if (e.werkstatt) meta.push(e.werkstatt);
+      } else {
+        titel = `${ic("auto")} km-Stand`;
+      }
+      if (e.km !== null) meta.unshift(auKm(e.km));
+      if (e.notiz) meta.push(e.notiz);
+      return `<button type="button" class="au-eintrag" onclick="blattOeffnen('aueintrag', ${jsArg(String(e.id))})">
+          <span class="au-eintrag-datum">${datumDe(e.datum)}</span>
+          <span class="au-eintrag-text"><span class="au-eintrag-titel">${titel}${dateien.length ? ` <span class="au-anhang" title="${dateien.length} Rechnung${dateien.length === 1 ? "" : "en"}">${ic("anhang")}</span>` : ""}</span>
+          ${meta.length ? `<span class="notiz-meta">${meta.map(escapeHtml).join(" · ")}</span>` : ""}</span>
+        </button>`;
+    };
+    return `<section class="au-eintraege" aria-label="Einträge">
+        <h2 class="std-zwischen">Einträge</h2>
+        <div class="schnell-chips" role="group" aria-label="Filter">
+          ${[["alle", "Alle"], ["tanken", "Tanken"], ["wartung", "Wartung"], ["km", "km-Stand"]].map(([k, t]) => {
+            const n = k === "alle" ? alle.length : alle.filter((e) => e.typ === k).length;
+            return `<button type="button" class="schnell-chip${au.filter === k ? " aktiv" : ""}" aria-pressed="${au.filter === k}" onclick="auFilter('${k}')">${t} <span class="lern-chip-zahl">${n}</span></button>`;
+          }).join("")}
+        </div>
+        ${sichtbar.length ? `<div class="au-liste">${sichtbar.map(zeile).join("")}</div>` : `<p class="empty-text">Noch nichts eingetragen.</p>`}
+        ${liste.length > sichtbar.length ? `<button type="button" class="btn-secondary au-mehr" onclick="auMehr()">Alle ${liste.length} zeigen</button>` : ""}
+      </section>`;
+  }
+
+  window.auWaehlen = function(id) { au.autoId = id; au.mehr = false; try { localStorage.setItem("auto-gewaehlt", id); } catch (_e) { /* egal */ } renderAuto(); };
+  window.auFilter = function(f) { au.filter = f; au.mehr = false; renderAuto(); };
+  window.auMehr = function() { au.mehr = true; renderAuto(); };
+  window.auZeitraumWaehlen = function(z) { au.zeitraum = z; try { localStorage.setItem("auto-zeitraum", z); } catch (_e) { /* egal */ } renderAuto(); };
+  window.auZuStatistik = function() { const s = document.getElementById("au-statistik"); if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  window.auNeu = function(typ) {
+    const a = auGewaehlt();
+    if (!a) return;
+    blattNeu("aueintrag", { typ, auto_id: a.id });
+  };
+  window.auDateiOeffnen = async function(id) {
+    // Fenster sofort öffnen (sonst blockt der Browser es nach dem await)
+    const f = window.open("", "_blank");
+    try {
+      const r = await api("auto_datei_url", { datei_id: id });
+      if (f) { f.opener = null; f.location.href = r.url; } else window.open(r.url, "_blank", "noopener");
+    } catch (e) {
+      if (f) f.close();
+      alert("Rechnung konnte nicht geöffnet werden: " + (e.message || "Fehler"));
+    }
+  };
+  window.auDateiLoeschen = async function(id) {
+    if (!confirm("Diese Rechnung entfernen?")) return;
+    try { await api("auto_datei_loeschen", { datei_id: id }); } catch (e) { alert("Nicht entfernt: " + (e.message || "Fehler")); return; }
+    au.dateien = au.dateien.filter((d) => String(d.id) !== String(id));
+    if (blatt && blatt.art === "aueintrag") blattRendern();
+    renderAuto();
+  };
+  // Datei aus dem Blatt lesen: Fotos verkleinert als JPEG, PDFs wie sie sind
+  async function auDateiLesen(datei) {
+    if (!AU_DATEI_TYPEN.includes(datei.type)) throw new Error("Nur PDF, JPG oder PNG.");
+    if (datei.type.startsWith("image/")) {
+      const f = await fotoVerkleinern(datei);
+      return { base64: f.base64, typ: f.typ, name: datei.name.replace(/\.(png|jpe?g)$/i, "") + ".jpg" };
+    }
+    if (datei.size > PROJ_MAX_BYTES) throw new Error("Die Datei ist größer als 5 MB.");
+    return { base64: await dateiZuBase64(datei), typ: datei.type, name: datei.name };
+  }
+
+  BLATT_ARTEN.auto = {
+    titel: "Auto bearbeiten",
+    titelNeu: "Neues Auto",
+    finden: (id) => auAuto(id),
+    laden: (a) => ({
+      id: a.id || "", name: a.name || "", kennzeichen: a.kennzeichen || "", kraftstoff: a.kraftstoff || "benzin",
+      tank_liter: a.tank_liter ? auFmt(a.tank_liter, 0) : "",
+      start_km: a.id ? String(a.start_km) : "", start_datum: a.start_datum || heuteISO(),
+      kaufdatum: a.kaufdatum || "", kaufpreis: a.kaufpreis ? auFmt(a.kaufpreis, 2) : "",
+      versicherung_jahr: a.versicherung_jahr ? auFmt(a.versicherung_jahr, 2) : "", steuer_jahr: a.steuer_jahr ? auFmt(a.steuer_jahr, 2) : "",
+      hu_faellig: a.hu_faellig || "", insp_faellig: a.insp_faellig || "",
+      insp_faellig_km: a.insp_faellig_km !== null && a.insp_faellig_km !== undefined ? String(a.insp_faellig_km) : "",
+      notiz: a.notiz || "", archiviert: a.archiviert ? "ja" : "nein",
+    }),
+    felder: [
+      { key: "name", label: "Name", typ: "text", pflicht: true, platzhalter: "z. B. Golf, Familienauto" },
+      { key: "kennzeichen", label: "Kennzeichen", typ: "text", halb: true, platzhalter: "BM-XY 123" },
+      { key: "tank_liter", label: "Tankgröße", typ: "zahl", eingabe: "text", schritt: "any", halb: true, platzhalter: "Liter bzw. kWh",
+        hinweis: "Optional – dann warnt die App, wenn mehr getankt wird, als reinpasst." },
+      { key: "kraftstoff", label: "Kraftstoff", typ: "chips", optionen: Object.entries(AU_KRAFTSTOFF) },
+      { key: "start_km", label: "km-Stand beim Anlegen", typ: "zahl", eingabe: "text", pflicht: true, halb: true, platzhalter: "Tacho heute" },
+      { key: "start_datum", label: "am", typ: "datum", pflicht: true, halb: true, hinweis: "Einträge vor diesem Tag gehen nicht – für alte Rechnungen früher setzen." },
+      { key: "hu_faellig", label: "HU/TÜV fällig", typ: "datum", halb: true, hinweis: "Steht auf der Plakette bzw. im Prüfbericht." },
+      { key: "insp_faellig", label: "Inspektion fällig am", typ: "datum", halb: true },
+      { key: "insp_faellig_km", label: "… oder bei km", typ: "zahl", eingabe: "text", platzhalter: "optional, z. B. 120000",
+        hinweis: "HU und Inspektion (Datum) landen als Frist im Reiter Fristen – mit Erinnerung, wenn die Fristen-Benachrichtigung an ist. Die km-Grenze zeigt nur der Reiter Auto." },
+      { key: "versicherung_jahr", label: "Versicherung je Jahr (€)", typ: "zahl", eingabe: "text", halb: true },
+      { key: "steuer_jahr", label: "Kfz-Steuer je Jahr (€)", typ: "zahl", eingabe: "text", halb: true },
+      { key: "kaufdatum", label: "Kaufdatum", typ: "datum", halb: true },
+      { key: "kaufpreis", label: "Kaufpreis (€)", typ: "zahl", eingabe: "text", halb: true, hinweis: "Nur zur Info – geht nicht in die Kosten je km ein." },
+      { key: "notiz", label: "Notiz", typ: "text-lang", zeilen: 2, platzhalter: "z. B. Reifengröße, Ölsorte" },
+      { key: "archiviert", label: "Archiviert", typ: "chips", wenn: (w) => !!w.id, optionen: [["nein", "Nein"], ["ja", "Ja – verkauft, keine Erinnerungen mehr"]] },
+    ],
+    pruefen: (w) => {
+      for (const k of ["tank_liter", "versicherung_jahr", "steuer_jahr", "kaufpreis", "insp_faellig_km"]) {
+        if (w[k] && !Number.isFinite(auZahl(w[k]))) return `Bitte bei „${BLATT_ARTEN.auto.felder.find((f) => f.key === k).label}“ eine Zahl eingeben.`;
+      }
+      if (!Number.isFinite(auZahl(w.start_km))) return "km-Stand bitte als Zahl.";
+      if (w.start_datum > heuteISO()) return "Das Startdatum liegt in der Zukunft.";
+      return "";
+    },
+    speichern: async (id, w) => {
+      const z = (k) => (w[k] ? auZahl(w[k]) : null);
+      const r = await api("auto_speichern", { id, name: w.name, kennzeichen: w.kennzeichen, kraftstoff: w.kraftstoff,
+        tank_liter: z("tank_liter"), start_km: z("start_km"), start_datum: w.start_datum, kaufdatum: w.kaufdatum, kaufpreis: z("kaufpreis"),
+        versicherung_jahr: z("versicherung_jahr"), steuer_jahr: z("steuer_jahr"), hu_faellig: w.hu_faellig, insp_faellig: w.insp_faellig,
+        insp_faellig_km: z("insp_faellig_km"), notiz: w.notiz, archiviert: w.archiviert === "ja" });
+      if (!id && r.id) { au.autoId = String(r.id); try { localStorage.setItem("auto-gewaehlt", au.autoId); } catch (_e) { /* egal */ } }
+      return r;
+    },
+    loeschen: (id) => api("auto_loeschen", { id }),
+    loeschFrage: (a) => `Auto „${a.name || ""}“ löschen? Geht nur ohne Einträge – sonst archivieren.`,
+    gespeichert: "Auto gespeichert",
+    danach: () => { auNeuLaden(); },
+  };
+
+  BLATT_ARTEN.aueintrag = {
+    titel: "Eintrag bearbeiten",
+    titelNeu: "Neuer Eintrag",
+    finden: (id) => au.eintraege.find((e) => String(e.id) === String(id)),
+    laden: (e) => {
+      const a = auAuto(e.auto_id) || auGewaehlt();
+      return {
+        id: e.id || "", auto_id: String(a ? a.id : ""), typ: e.typ || "tanken", datum: e.datum || heuteISO(),
+        km: e.km !== null && e.km !== undefined ? String(e.km) : "",
+        liter: e.liter ? auFmt(e.liter, 2) : "", betrag: e.betrag !== null && e.betrag !== undefined ? auFmt(e.betrag, 2) : "",
+        voll: e.id ? (e.voll ? "ja" : "nein") : "ja", tankstelle: e.tankstelle || "",
+        wartung_art: e.wartung_art || "inspektion", werkstatt: e.werkstatt || "", notiz: e.notiz || "",
+        naechste_hu: "", naechste_insp: "", naechste_insp_km: "", _datei: null,
+      };
+    },
+    felder: [
+      { key: "auto_id", label: "Auto", typ: "auswahl", wenn: (w) => !w.id && auAktiv().length > 1,
+        optionen: () => auAktiv().map((a) => [String(a.id), a.name]) },
+      { key: "typ", label: "Was", typ: "chips", wenn: (w) => !w.id, optionen: Object.entries(AU_TYP) },
+      { key: "datum", label: "Datum", typ: "datum", pflicht: true, halb: true },
+      { key: "km", label: "km-Stand", typ: "zahl", eingabe: "text", halb: true, pflicht: true, wenn: (w) => w.typ !== "wartung",
+        hinweis: "" },
+      { key: "km", label: "km-Stand (optional)", typ: "zahl", eingabe: "text", halb: true, wenn: (w) => w.typ === "wartung" },
+      { key: "liter", label: "Liter", typ: "zahl", eingabe: "text", schritt: "any", halb: true, pflicht: true, wenn: (w) => w.typ === "tanken" },
+      { key: "betrag", label: "Preis gesamt (€)", typ: "zahl", eingabe: "text", schritt: "any", halb: true, pflicht: true, wenn: (w) => w.typ === "tanken" },
+      { key: "voll", label: "Vollgetankt?", typ: "chips", wenn: (w) => w.typ === "tanken", optionen: [["ja", "Ja, voll"], ["nein", "Nein, nur teilweise"]],
+        hinweis: "Nur von voll bis voll lässt sich der Verbrauch genau rechnen. Teilbetankungen zählen in die nächste Volltankung mit hinein." },
+      { key: "tankstelle", label: "Tankstelle", typ: "text", liste: "au-tankstellen", wenn: (w) => w.typ === "tanken", platzhalter: "optional" },
+      { key: "wartung_art", label: "Art", typ: "chips", wenn: (w) => w.typ === "wartung", optionen: Object.entries(AU_WARTUNG) },
+      { key: "betrag", label: "Kosten (€)", typ: "zahl", eingabe: "text", schritt: "any", halb: true, wenn: (w) => w.typ === "wartung", platzhalter: "leer = kostenlos/Garantie" },
+      { key: "werkstatt", label: "Werkstatt", typ: "text", halb: true, liste: "au-werkstaetten", wenn: (w) => w.typ === "wartung", platzhalter: "optional" },
+      { key: "naechste_hu", label: "Nächste HU fällig", typ: "datum", wenn: (w) => w.typ === "wartung" && w.wartung_art === "hu",
+        hinweis: "Wird am Auto eingetragen und als Frist angelegt. Meist 2 Jahre später (neues Auto: 3 Jahre)." },
+      { key: "naechste_insp", label: "Nächste Inspektion am", typ: "datum", halb: true, wenn: (w) => w.typ === "wartung" && w.wartung_art === "inspektion" },
+      { key: "naechste_insp_km", label: "… oder bei km", typ: "zahl", eingabe: "text", halb: true, wenn: (w) => w.typ === "wartung" && w.wartung_art === "inspektion",
+        hinweis: "Steht im Serviceheft bzw. auf der Rechnung. Leer lassen = bisheriger Wert bleibt." },
+      { key: "dateien", label: "Rechnung", typ: "html", wenn: (w) => w.typ === "wartung" || w.typ === "tanken",
+        html: (w) => {
+          const vorh = w.id ? au.dateien.filter((d) => String(d.eintrag_id) === String(w.id)) : [];
+          return `${vorh.map((d) => `<div class="au-datei">
+              <button type="button" class="link-knopf" onclick="auDateiOeffnen(${jsArg(String(d.id))})">${ic("anhang")}${escapeHtml(d.datei_name)}</button>
+              <button type="button" class="task-delete" onclick="auDateiLoeschen(${jsArg(String(d.id))})" aria-label="Rechnung ${escapeAttr(d.datei_name)} entfernen">${ic("x")}</button>
+            </div>`).join("")}
+            <label class="btn-secondary au-datei-knopf">${ic("kamera")}${w._datei ? "Andere Datei wählen" : "Foto oder PDF anhängen"}
+              <input type="file" id="au-datei-input" class="bib-unsichtbar" accept="application/pdf,image/jpeg,image/png"></label>
+            ${w._datei ? `<span class="blatt-hinweis">Wird beim Speichern angehängt: ${escapeHtml(w._datei.name)}</span>` : `<span class="blatt-hinweis">PDF, JPG oder PNG, max. 5 MB. Fotos werden verkleinert.</span>`}`;
+        } },
+      { key: "notiz", label: "Notiz", typ: "text", platzhalter: "optional" },
+    ],
+    beimRendern: (w) => {
+      const t = document.getElementById("blatt-titel");
+      if (t) t.textContent = (w.id ? "" : "Neu: ") + AU_TYP[w.typ] + (w.id ? " bearbeiten" : "");
+      const a = auAuto(w.auto_id);
+      // Letzten km-Stand als Hinweis, Liter-Beschriftung für Elektro
+      const km = document.getElementById("blatt-f-km");
+      if (km && a) {
+        const h = km.parentElement.querySelector(".blatt-hinweis") || km.parentElement.appendChild(Object.assign(document.createElement("span"), { className: "blatt-hinweis" }));
+        h.textContent = `Zuletzt ${auKm(auKmAktuell(a))}`;
+      }
+      const l = document.getElementById("blatt-f-liter");
+      if (l && a && a.kraftstoff === "elektro") { const lab = l.parentElement.querySelector(".blatt-label"); if (lab) lab.textContent = "kWh"; }
+      // Vorschläge aus früheren Einträgen
+      const listen = { "au-tankstellen": "tankstelle", "au-werkstaetten": "werkstatt" };
+      Object.entries(listen).forEach(([id, feld]) => {
+        if (document.getElementById(id)) return;
+        const dl = document.createElement("datalist");
+        dl.id = id;
+        dl.innerHTML = [...new Set(au.eintraege.map((e) => e[feld]).filter(Boolean))].slice(-30).map((v) => `<option value="${escapeAttr(v)}">`).join("");
+        document.body.appendChild(dl);
+      });
+      const inp = document.getElementById("au-datei-input");
+      if (inp) inp.addEventListener("change", async () => {
+        const datei = inp.files && inp.files[0];
+        if (!datei) return;
+        try { blatt.werte._datei = await auDateiLesen(datei); blattMeldung("", false); } catch (e) { blattMeldung(e.message || "Datei nicht lesbar", true); return; }
+        blattRendern();
+      });
+    },
+    pruefen: (w) => {
+      const a = auAuto(w.auto_id);
+      if (!a) return "Bitte ein Auto wählen.";
+      if (w.datum > heuteISO()) return "Das Datum liegt in der Zukunft.";
+      if (w.datum < a.start_datum) return `Das Datum liegt vor dem Startdatum des Autos (${datumDe(a.start_datum)}) – beim Auto früher setzen.`;
+      const km = w.km ? auZahl(w.km) : null;
+      if (w.km && !Number.isFinite(km)) return "km-Stand bitte als ganze Zahl.";
+      if (km !== null) {
+        // gleiche Regel wie der Server: km fällt mit dem Datum nicht
+        const andere = auKmPunkte(a, auEintraegeVon(a).filter((e) => String(e.id) !== String(w.id)));
+        const vorher = andere.filter((p) => p.datum < w.datum || (p.datum === w.datum && p.km <= km)).reduce((m, p) => Math.max(m, p.km), 0);
+        const nachher = andere.filter((p) => p.datum > w.datum);
+        if (km < vorher) return `km-Stand ist kleiner als ${auKm(vorher)} von vorher – Tippfehler?`;
+        const kleiner = nachher.find((p) => p.km < km);
+        if (kleiner) return `km-Stand ist größer als ${auKm(kleiner.km)} am ${datumDe(kleiner.datum)} – Tippfehler?`;
+        if (vorher && km - vorher > 5000 && !confirm(`Seit dem letzten Eintrag ${auKm(km - vorher)}. Stimmt das?`)) return "Nicht gespeichert.";
+      }
+      if (w.typ === "tanken") {
+        const l = auZahl(w.liter), b = auZahl(w.betrag);
+        if (!Number.isFinite(l) || l <= 0) return `${a.kraftstoff === "elektro" ? "kWh" : "Liter"} bitte als Zahl über 0.`;
+        if (!Number.isFinite(b)) return "Preis bitte als Zahl.";
+        if (a.tank_liter && l > a.tank_liter * 1.1 && !confirm(`${auFmt(l, 2)} ${auEinheit(a)} – mehr als die Tankgröße (${auFmt(a.tank_liter, 0)}). Trotzdem speichern?`)) return "Nicht gespeichert.";
+        const lp = b / l;
+        if (a.kraftstoff !== "elektro" && (lp < 0.8 || lp > 3.5) && !confirm(`Das wären ${auEuro(lp, 3)} je Liter. Trotzdem speichern?`)) return "Nicht gespeichert.";
+      }
+      if (w.betrag && !Number.isFinite(auZahl(w.betrag))) return "Betrag bitte als Zahl.";
+      if (w.naechste_insp_km && !Number.isFinite(auZahl(w.naechste_insp_km))) return "km für die nächste Inspektion bitte als Zahl.";
+      return "";
+    },
+    speichern: async (id, w) => {
+      const z = (k) => (w[k] ? auZahl(w[k]) : null);
+      const daten = { id, auto_id: w.auto_id, typ: w.typ, datum: w.datum, km: z("km"), notiz: w.notiz };
+      if (w.typ === "tanken") Object.assign(daten, { liter: z("liter"), betrag: z("betrag"), voll: w.voll === "ja", tankstelle: w.tankstelle });
+      if (w.typ === "wartung") {
+        Object.assign(daten, { wartung_art: w.wartung_art, betrag: z("betrag"), werkstatt: w.werkstatt });
+        if (w.wartung_art === "hu" && w.naechste_hu) daten.naechste_hu = w.naechste_hu;
+        if (w.wartung_art === "inspektion") {
+          if (w.naechste_insp) daten.naechste_insp = w.naechste_insp;
+          if (w.naechste_insp_km) daten.naechste_insp_km = z("naechste_insp_km");
+        }
+      }
+      const r = await api("auto_eintrag_speichern", daten);
+      if (w._datei && r.id) {
+        try {
+          await api("auto_datei_hinzufuegen", { eintrag_id: r.id, datei_base64: w._datei.base64, datei_name: w._datei.name, datei_typ: w._datei.typ });
+        } catch (e) {
+          r.dateiFehler = e.message || "Fehler";
+        }
+      }
+      return r;
+    },
+    loeschen: (id) => api("auto_eintrag_loeschen", { id }),
+    loeschFrage: (e) => `${AU_TYP[e.typ] || "Eintrag"} vom ${datumDe(e.datum || "")} löschen?${au.dateien.some((d) => String(d.eintrag_id) === String(e.id)) ? " Die angehängten Rechnungen werden mit gelöscht." : ""}`,
+    gespeichert: (r, w) => (r && r.dateiFehler ? `Gespeichert – Rechnung aber nicht: ${r.dateiFehler}` : `${AU_TYP[w.typ]} gespeichert`),
+    danach: () => { auNeuLaden(); },
+  };
+
+  // ==========================================================
   // Notfallordner (seit Session 86, Etappe 1): Checkliste zum analogen
   // Notfallordner (Status, grober Ort, Prüfdatum, Frist) und Notfallkarte
   // (Standorte von Absperr-/Schaltstellen, eigene Nummern). Die Karte liegt
@@ -12159,6 +12754,7 @@
     if (aktiv === "lernen") renderLernen();
     if (aktiv === "stunden") renderStunden();
     if (aktiv === "zaehler") renderZaehler();
+    if (aktiv === "auto") renderAuto();
     if (aktiv === "lernhilfe") renderLernhilfe();
     if (aktiv === "notfallordner") renderNotfallordner();
     if (aktiv === "fristen") renderFristen();
@@ -19280,6 +19876,16 @@
       luecken.push("Zähler: " + e.message);
     }
 
+    // Auto (seit Session 104) – die Rechnungen selbst liegen im Speicher, nicht im Backup
+    meldung("Lade Auto …");
+    try {
+      const r = await api("auto_laden");
+      if (!r.fehlt) { liste.autos = r.autos || []; liste.auto_eintraege = r.eintraege || []; liste.auto_dateien = r.dateien || []; }
+    } catch (e) {
+      if (e.message === "unauthorized") throw e;
+      luecken.push("Auto: " + e.message);
+    }
+
     // Fristen (seit Session 90): alle Bereiche
     meldung("Lade Fristen …");
     try {
@@ -19505,6 +20111,9 @@
     { k: "zaehler", t: "zaehler", name: "Zähler", gruppe: "Zähler" },
     { k: "zaehler_ablesungen", t: "zaehler_ablesungen", name: "Zähler: Ablesungen", gruppe: "Zähler" },
     { k: "zaehler_tarife", t: "zaehler_tarife", name: "Zähler: Tarife", gruppe: "Zähler" },
+    { k: "autos", t: "autos", name: "Autos", gruppe: "Auto" },
+    { k: "auto_eintraege", t: "auto_eintraege", name: "Auto: km, Tanken, Wartung", gruppe: "Auto" },
+    { k: "auto_dateien", t: "auto_dateien", name: "Auto: Rechnungen (nur Verweise, ohne Dateien)", gruppe: "Auto" },
     { k: "fristen", t: "fristen", name: "Fristen (alle Bereiche)", gruppe: "Planen" },
     { k: "mappen", t: "mappen", name: "Mappen (Termin-/Themen-Notizen)", gruppe: "Sammeln" },
     { k: "mappe_punkte", t: "mappe_punkte", name: "Mappen: Punkte", gruppe: "Sammeln" },
@@ -19523,7 +20132,7 @@
     { k: "lern_aufgaben", t: "lern_aufgaben", name: "Lernhilfe: Aufgaben (ohne Bilder)", gruppe: "Lernhilfe" },
     { k: "verlauf", t: "verlauf", name: "Verlauf (letzte 50 je Bereich)", gruppe: "Sonstiges", nurErg: true },
   ];
-  const WH_GRUPPEN = ["Planen", "Sammeln", "Finanzen", "Spiele, Methoden, Einheiten", "Bereichsblock", "Training", "Ernährung", "EP", "Stunden", "Zähler", "Notfallordner", "Kommandozentrale", "Lernhilfe", "Sonstiges"];
+  const WH_GRUPPEN = ["Planen", "Sammeln", "Finanzen", "Spiele, Methoden, Einheiten", "Bereichsblock", "Training", "Ernährung", "EP", "Stunden", "Zähler", "Auto", "Notfallordner", "Kommandozentrale", "Lernhilfe", "Sonstiges"];
 
   // Zustand der Karte (bleibt beim Neuzeichnen von Export erhalten)
   const wh = {
